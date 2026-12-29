@@ -1,0 +1,9 @@
+namespace uuid
+
+pub fn greet() -> str {
+    "hello from uuid\n"
+}
+
+test "greets" {
+    assert greet() == "hello from uuid\n"
+}

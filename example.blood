@@ -1,0 +1,21 @@
+namespace uuid
+
+/// An order identifier, a sortable row identifier and the complaint you get
+/// for a malformed one.
+pub fn order_id() -> str {
+    let order = Uuid.v7_with(1735000000123, [7, 7, 7, 7, 7, 7, 7, 7])
+    Uuid.to_text(order)
+}
+
+pub fn row_id() -> str {
+    let row = Ulid.at(1735000000123, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+    Ulid.to_text(row)
+}
+
+pub fn complaint() -> str {
+    let outcome: Result<Uuid, Malformed> = try Uuid.parse("018f4c8e")
+    if outcome is .Err(bad) {
+        return Malformed.describe(bad)
+    }
+    ""
+}

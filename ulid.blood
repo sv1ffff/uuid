@@ -1,0 +1,129 @@
+namespace uuid
+
+const ALPHABET: str = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+
+/// A sortable identifier: 48 bits of milliseconds, then 80 bits of randomness,
+/// written as 26 characters of Crockford base32.
+@derive(Copy)
+pub struct Ulid {
+    priv hi: u64,
+    priv lo: u64,
+}
+
+pub fn Ulid.from_parts(hi: u64, lo: u64) -> Ulid { Ulid { hi, lo } }
+
+pub fn Ulid.hi(u: Ulid) -> u64 { u.hi }
+
+pub fn Ulid.lo(u: Ulid) -> u64 { u.lo }
+
+/// The identifier for a moment, with the entropy you supply. Ten bytes is
+/// enough; fewer are padded with zeros.
+pub fn Ulid.at(millis: u64, entropy: Vec<u8>) -> Ulid {
+    let random: u64 = 0
+    let i: u64 = 0
+    while i < 10 {
+        let b: u8 = if i < entropy.len() { entropy[i] } else { 0 }
+        if i < 8 {
+            random = (random << 8) | b.to_u64()
+        }
+        i += 1
+    }
+    let top: u8 = if entropy.len() > 8 { entropy[8] } else { 0 }
+    let last: u8 = if entropy.len() > 9 { entropy[9] } else { 0 }
+    let hi = ((millis & 281474976710655) << 16) | (top.to_u64() << 8) | last.to_u64()
+    Ulid { hi, lo: random }
+}
+
+/// The identifier for now.
+pub fn Ulid.new(millis: u64) -> Ulid needs { std.sys.Random } fails { std.os.Errno } {
+    let bytes = std.sys.Random.bytes(10)?
+    Ulid.at(millis, bytes)
+}
+
+/// The milliseconds this identifier was made at.
+pub fn Ulid.millis(u: Ulid) -> u64 {
+    u.hi >> 16
+}
+
+/// The 26 characters, uppercase, as the spec writes them.
+pub fn Ulid.to_text(u: Ulid) -> str {
+    let out = ""
+    let p: u64 = 0
+    while p < 26 {
+        let group = 25 - p
+        let start = group * 5
+        let v = bits(u.hi, u.lo, start, 5)
+        let b = ALPHABET.byte(v)
+        if b < 128 {
+            out.push_byte(b)
+        }
+        p += 1
+    }
+    out
+}
+
+/// Read the 26 characters. Case does not matter, and `I`, `L` and `O` are
+/// read as `1`, `1` and `0` the way the spec says.
+pub fn Ulid.parse(text: str) -> Ulid fails { Malformed } {
+    if text.len() != 26 {
+        fail Malformed.at(text, 0, "expected 26 characters")
+    }
+    let first = value_of(text.byte(0)) ?? 99
+    if first == 99 {
+        fail Malformed.at(text, 0, "expected a character of the base32 alphabet")
+    }
+    if first > 7 {
+        fail Malformed.at(text, 0, "the first character must be 0 to 7")
+    }
+    let hi: u64 = first
+    let lo: u64 = 0
+    let i: u64 = 1
+    while i < 26 {
+        let v = value_of(text.byte(i)) ?? 99
+        if v == 99 {
+            fail Malformed.at(text, i, "expected a character of the base32 alphabet")
+        }
+        hi = (hi << 5) | (lo >> 59)
+        lo = (lo << 5) | v
+        i += 1
+    }
+    Ulid { hi, lo }
+}
+
+fn value_of(b: u8) -> Option<u64> {
+    let lower = b
+    if lower >= 97 && lower <= 122 {
+        lower = b - 32
+    }
+    if lower == 73 || lower == 76 {
+        return .Some(1)
+    }
+    if lower == 79 {
+        return .Some(0)
+    }
+    let i: u64 = 0
+    while i < 32 {
+        if ALPHABET.byte(i) == lower {
+            return .Some(i)
+        }
+        i += 1
+    }
+    .None
+}
+
+/// Order by value, which is also the order they were made in.
+pub fn Ulid.compare(a: Ulid, b: Ulid) -> std.Ordering {
+    if a.hi < b.hi {
+        return .Less
+    }
+    if a.hi > b.hi {
+        return .Greater
+    }
+    if a.lo < b.lo {
+        return .Less
+    }
+    if a.lo > b.lo {
+        return .Greater
+    }
+    .Equal
+}

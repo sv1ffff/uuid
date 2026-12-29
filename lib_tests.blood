@@ -1,0 +1,158 @@
+namespace uuid
+
+test "a v4 identifier has the shape the spec asks for" {
+    provide { std.sys.Random.Live } {
+    let u = Uuid.v4()?
+    assert Uuid.version(u) == 4
+    assert Uuid.is_variant_rfc(u)
+    assert !Uuid.is_nil(u)
+    let text = Uuid.to_text(u)
+    assert text.len() == 36
+    assert text.byte(8) == 45
+    assert text.byte(13) == 45
+    assert text.byte(18) == 45
+    assert text.byte(23) == 45
+    assert text.byte(14) == 52
+    }
+}
+
+test "a v4 identifier reads back from its own text" {
+    provide { std.sys.Random.Live } {
+    let u = Uuid.v4()?
+    let again = Uuid.parse(Uuid.to_text(u)) ?? Uuid.nil()
+    assert Uuid.compare(u, again) == .Equal
+    }
+}
+
+test "a thousand v4 identifiers are all different" {
+    provide { std.sys.Random.Live } {
+    let seen = Set.new<str>()
+    let i: u64 = 0
+    while i < 1000 {
+        seen.insert(Uuid.to_text(Uuid.v4()?))
+        i += 1
+    }
+    assert seen.len() == 1000
+    }
+}
+
+test "a v7 identifier carries the moment it was made" {
+    let u = Uuid.v7_with(1735000000123, [1, 2, 3, 4, 5, 6, 7, 8])
+    assert Uuid.version(u) == 7
+    assert Uuid.millis(u) == 1735000000123
+    assert Uuid.is_variant_rfc(u)
+}
+
+test "v7 identifiers sort the way they were made" {
+    let early = Uuid.v7_with(1735000000000, [0, 0, 0, 0, 0, 0, 0, 1])
+    let late = Uuid.v7_with(1735000000001, [0, 0, 0, 0, 0, 0, 0, 1])
+    assert Uuid.compare(early, late) == .Less
+    assert Uuid.compare(late, early) == .Greater
+    assert Uuid.to_text(early) < Uuid.to_text(late)
+    assert Uuid.compare(early, early) == .Equal
+}
+
+test "the same v7 inputs always give the same identifier" {
+    let a = Uuid.v7_with(1735000000123, [9, 9, 9, 9, 9, 9, 9, 9])
+    let b = Uuid.v7_with(1735000000123, [9, 9, 9, 9, 9, 9, 9, 9])
+    assert Uuid.to_text(a) == Uuid.to_text(b)
+}
+
+test "parsing takes uppercase and no hyphens" {
+    let plain = Uuid.parse("018f4c8e9b7a7c3d8e9f0a1b2c3d4e5f") ?? Uuid.nil()
+    let upper = Uuid.parse("018F4C8E-9B7A-7C3D-8E9F-0A1B2C3D4E5F") ?? Uuid.nil()
+    assert Uuid.compare(plain, upper) == .Equal
+    assert Uuid.to_text(plain) == "018f4c8e-9b7a-7c3d-8e9f-0a1b2c3d4e5f"
+}
+
+test "a short identifier says what was wrong" {
+    let outcome: Result<Uuid, Malformed> = try Uuid.parse("018f4c8e")
+    if outcome is .Err(bad) {
+        assert bad.reason == "expected 32 hex digits"
+        assert Malformed.describe(bad) == "not an identifier: expected 32 hex digits at position 0 (in \"018f4c8e\")"
+        return
+    }
+    assert false
+}
+
+test "a stray character says where it is" {
+    let outcome: Result<Uuid, Malformed> = try Uuid.parse("018f4c8e-9b7a-7c3d-8e9f-0a1b2c3d4e5z")
+    if outcome is .Err(bad) {
+        assert bad.position == 35
+        assert bad.reason == "expected a hex digit or a hyphen"
+        return
+    }
+    assert false
+}
+
+test "the nil identifier is nil" {
+    assert Uuid.is_nil(Uuid.nil())
+    assert Uuid.to_text(Uuid.nil()) == "00000000-0000-0000-0000-000000000000"
+    assert Uuid.version(Uuid.nil()) == 0
+}
+
+test "a ulid is 26 characters and starts low" {
+    let u = Ulid.at(1735000000123, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+    let text = Ulid.to_text(u)
+    assert text.len() == 26
+    assert text.byte(0) >= 48
+    assert text.byte(0) <= 55
+}
+
+test "a ulid carries its moment" {
+    let u = Ulid.at(1735000000123, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+    assert Ulid.millis(u) == 1735000000123
+}
+
+test "a ulid reads back from its own text" {
+    let u = Ulid.at(1735000000123, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+    let again = Ulid.parse(Ulid.to_text(u)) ?? Ulid.from_parts(0, 0)
+    assert Ulid.compare(u, again) == .Equal
+    assert Ulid.millis(again) == 1735000000123
+}
+
+test "ulids sort the way they were made" {
+    let early = Ulid.at(1735000000000, [0, 0, 0, 0, 0, 0, 0, 0, 0, 1])
+    let late = Ulid.at(1735000000001, [0, 0, 0, 0, 0, 0, 0, 0, 0, 1])
+    assert Ulid.compare(early, late) == .Less
+    assert Ulid.to_text(early) < Ulid.to_text(late)
+}
+
+test "ulid text is read in either case, and I L O are forgiven" {
+    let upper = Ulid.parse("01ARZ3NDEKTSV4RRFFQ69G5FAV") ?? Ulid.from_parts(0, 0)
+    let lower = Ulid.parse("01arz3ndektsv4rrffq69g5fav") ?? Ulid.from_parts(0, 0)
+    assert Ulid.compare(upper, lower) == .Equal
+    let with_i = Ulid.parse("01ARZ3NDEKTSV4RRFFQ69G5FAI") ?? Ulid.from_parts(0, 0)
+    let with_one = Ulid.parse("01ARZ3NDEKTSV4RRFFQ69G5FA1") ?? Ulid.from_parts(0, 0)
+    assert Ulid.compare(with_i, with_one) == .Equal
+}
+
+test "a bad ulid says what was wrong" {
+    let short: Result<Ulid, Malformed> = try Ulid.parse("01ARZ3NDEK")
+    if short is .Err(bad) {
+        assert bad.reason == "expected 26 characters"
+    } else {
+        assert false
+    }
+    let high: Result<Ulid, Malformed> = try Ulid.parse("81ARZ3NDEKTSV4RRFFQ69G5FAV")
+    if high is .Err(bad) {
+        assert bad.reason == "the first character must be 0 to 7"
+    } else {
+        assert false
+    }
+    let letter: Result<Ulid, Malformed> = try Ulid.parse("01ARZ3NDEKTSV4RRFFQ69G5FAU")
+    if letter is .Err(bad) {
+        assert bad.position == 25
+        assert bad.reason == "expected a character of the base32 alphabet"
+    } else {
+        assert false
+    }
+}
+
+test "a fresh ulid is made from the clock you give it" {
+    provide { std.sys.Random.Live } {
+    let u = Ulid.new(1735000000123)?
+    assert Ulid.millis(u) == 1735000000123
+    assert Ulid.to_text(u).len() == 26
+    }
+}

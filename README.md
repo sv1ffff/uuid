@@ -1,5 +1,7 @@
 # uuid
 
+[![BloodPkg](https://bloodpkg.org/badge/sv1ffff/uuid.svg)](https://bloodpkg.org/pkg/sv1ffff/uuid/)
+
 Identifiers you can put in a URL, sort by the time they were made, and read
 back when one arrives from somewhere else.
 
